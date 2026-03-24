@@ -100,3 +100,40 @@ export async function storageGet(relKey: string): Promise<{ key: string; url: st
     url: await buildDownloadUrl(baseUrl, key, apiKey),
   };
 }
+
+
+/**
+ * Generate a random suffix for file keys to prevent enumeration
+ */
+export function randomSuffix(): string {
+  const chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
+  let result = '';
+  for (let i = 0; i < 8; i++) {
+    result += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  return result;
+}
+
+/**
+ * Upload audio file with random suffix
+ */
+export async function uploadAudio(
+  fileName: string,
+  data: Buffer | Uint8Array | string
+): Promise<{ key: string; url: string }> {
+  const suffix = randomSuffix();
+  const key = `musics/${fileName}-${suffix}.mp3`;
+  return storagePut(key, data, "audio/mpeg");
+}
+
+/**
+ * Upload cover image with random suffix
+ */
+export async function uploadCoverImage(
+  fileName: string,
+  data: Buffer | Uint8Array | string
+): Promise<{ key: string; url: string }> {
+  const suffix = randomSuffix();
+  const key = `covers/${fileName}-${suffix}.png`;
+  return storagePut(key, data, "image/png");
+}

@@ -1,6 +1,6 @@
-import { eq } from "drizzle-orm";
+import { eq, desc, and } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
-import { InsertUser, users } from "../drizzle/schema";
+import { InsertUser, users, musics, InsertMusic, Music, ratings, InsertRating, contactMessages, InsertContactMessage, ContactMessage } from "../drizzle/schema";
 import { ENV } from './_core/env';
 
 let _db: ReturnType<typeof drizzle> | null = null;
@@ -35,7 +35,7 @@ export async function upsertUser(user: InsertUser): Promise<void> {
     };
     const updateSet: Record<string, unknown> = {};
 
-    const textFields = ["name", "email", "loginMethod"] as const;
+    const textFields = ["name", "email", "loginMethod", "bio", "socialTwitter", "socialInstagram", "socialGithub", "socialLinkedin"] as const;
     type TextField = (typeof textFields)[number];
 
     const assignNullable = (field: TextField) => {
@@ -89,4 +89,104 @@ export async function getUserByOpenId(openId: string) {
   return result.length > 0 ? result[0] : undefined;
 }
 
-// TODO: add feature queries here as your schema grows.
+// Music queries
+export async function getAllMusics() {
+  const db = await getDb();
+  if (!db) return [];
+  return db.select().from(musics).orderBy(desc(musics.createdAt));
+}
+
+export async function getMusicById(id: number) {
+  const db = await getDb();
+  if (!db) return undefined;
+  const result = await db.select().from(musics).where(eq(musics.id, id)).limit(1);
+  return result.length > 0 ? result[0] : undefined;
+}
+
+export async function createMusic(music: InsertMusic) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  const result = await db.insert(musics).values(music);
+  return result;
+}
+
+export async function updateMusic(id: number, updates: Partial<InsertMusic>) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  return db.update(musics).set(updates).where(eq(musics.id, id));
+}
+
+export async function deleteMusic(id: number) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  return db.delete(musics).where(eq(musics.id, id));
+}
+
+// Rating queries
+export async function getRatingsByMusicId(musicId: number) {
+  const db = await getDb();
+  if (!db) return [];
+  return db.select().from(ratings).where(eq(ratings.musicId, musicId)).orderBy(desc(ratings.createdAt));
+}
+
+export async function createRating(rating: InsertRating) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  return db.insert(ratings).values(rating);
+}
+
+export async function getRatingByMusicAndEmail(musicId: number, visitorEmail: string) {
+  const db = await getDb();
+  if (!db) return undefined;
+  const result = await db.select().from(ratings).where(
+    and(eq(ratings.musicId, musicId), eq(ratings.visitorEmail, visitorEmail))
+  ).limit(1);
+  return result.length > 0 ? result[0] : undefined;
+}
+
+export async function updateRating(id: number, updates: Partial<InsertRating>) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  return db.update(ratings).set(updates).where(eq(ratings.id, id));
+}
+
+export async function getAverageRating(musicId: number) {
+  const db = await getDb();
+  if (!db) return 0;
+  const allRatings = await getRatingsByMusicId(musicId);
+  if (allRatings.length === 0) return 0;
+  const sum = allRatings.reduce((acc, r) => acc + r.rating, 0);
+  return sum / allRatings.length;
+}
+
+// Contact Message queries
+export async function createContactMessage(message: InsertContactMessage) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  return db.insert(contactMessages).values(message);
+}
+
+export async function getAllContactMessages() {
+  const db = await getDb();
+  if (!db) return [];
+  return db.select().from(contactMessages).orderBy(desc(contactMessages.createdAt));
+}
+
+export async function getContactMessageById(id: number) {
+  const db = await getDb();
+  if (!db) return undefined;
+  const result = await db.select().from(contactMessages).where(eq(contactMessages.id, id)).limit(1);
+  return result.length > 0 ? result[0] : undefined;
+}
+
+export async function markContactMessageAsRead(id: number) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  return db.update(contactMessages).set({ read: true }).where(eq(contactMessages.id, id));
+}
+
+export async function deleteContactMessage(id: number) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  return db.delete(contactMessages).where(eq(contactMessages.id, id));
+}
