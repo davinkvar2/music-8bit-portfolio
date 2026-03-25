@@ -38,13 +38,21 @@ export default function Home() {
             >
               CONTATO
             </Button>
-            {user?.role === "admin" && (
+            {user ? (
               <Button
                 variant="ghost"
                 onClick={() => navigate("/admin")}
                 className="text-accent hover:text-warning"
               >
                 ADMIN
+              </Button>
+            ) : (
+              <Button
+                variant="ghost"
+                onClick={() => navigate("/login")}
+                className="text-accent hover:text-warning"
+              >
+                LOGIN
               </Button>
             )}
           </div>

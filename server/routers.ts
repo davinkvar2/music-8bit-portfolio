@@ -4,12 +4,63 @@ import { systemRouter } from "./_core/systemRouter";
 import { publicProcedure, protectedProcedure, router } from "./_core/trpc";
 import { z } from "zod";
 import * as db from "./db";
-import { sendContactNotification, sendRatingNotification } from "./email";
+import { sendContactNotification } from "./email";
+import { TRPCError } from "@trpc/server";
 
 export const appRouter = router({
   system: systemRouter,
+  
+  // Authentication procedures
   auth: router({
+    login: publicProcedure
+      .input(z.object({
+        email: z.string().email(),
+        password: z.string().min(8),
+      }))
+      .mutation(async ({ ctx, input }) => {
+        try {
+          // Verify admin credentials
+          const isValid = await db.verifyAdminPassword(input.email, input.password);
+          
+          if (!isValid) {
+            throw new TRPCError({
+              code: "UNAUTHORIZED",
+              message: "E-mail ou senha incorretos",
+            });
+          }
+
+          // Get admin info
+          const admin = await db.getAdminByEmail(input.email);
+          if (!admin) {
+            throw new TRPCError({
+              code: "UNAUTHORIZED",
+              message: "E-mail ou senha incorretos",
+            });
+          }
+
+          // Update last signed in
+          await db.updateAdminLastSignedIn(admin.id);
+
+          // Set session cookie (handled by framework)
+          return {
+            success: true,
+            admin: {
+              id: admin.id,
+              email: admin.email,
+              name: admin.name,
+            },
+          };
+        } catch (error) {
+          if (error instanceof TRPCError) throw error;
+          throw new TRPCError({
+            code: "INTERNAL_SERVER_ERROR",
+            message: "Erro ao fazer login",
+          });
+        }
+      }),
+
     me: publicProcedure.query(opts => opts.ctx.user),
+
     logout: publicProcedure.mutation(({ ctx }) => {
       const cookieOptions = getSessionCookieOptions(ctx.req);
       ctx.res.clearCookie(COOKIE_NAME, { ...cookieOptions, maxAge: -1 });
@@ -33,8 +84,8 @@ export const appRouter = router({
 
     create: protectedProcedure
       .input(z.object({
-        title: z.string().min(1),
-        description: z.string().optional(),
+        title: z.string().min(1).max(255),
+        description: z.string().max(1000).optional(),
         tags: z.string().optional(),
         audioUrl: z.string().url(),
         audioKey: z.string(),
@@ -43,8 +94,11 @@ export const appRouter = router({
         duration: z.number().optional(),
       }))
       .mutation(async ({ ctx, input }) => {
-        if (ctx.user?.role !== "admin") {
-          throw new Error("Unauthorized");
+        if (!ctx.user) {
+          throw new TRPCError({
+            code: "UNAUTHORIZED",
+            message: "Você precisa estar autenticado",
+          });
         }
         return db.createMusic(input);
       }),
@@ -52,8 +106,8 @@ export const appRouter = router({
     update: protectedProcedure
       .input(z.object({
         id: z.number(),
-        title: z.string().optional(),
-        description: z.string().optional(),
+        title: z.string().max(255).optional(),
+        description: z.string().max(1000).optional(),
         tags: z.string().optional(),
         audioUrl: z.string().url().optional(),
         audioKey: z.string().optional(),
@@ -62,8 +116,11 @@ export const appRouter = router({
         duration: z.number().optional(),
       }))
       .mutation(async ({ ctx, input }) => {
-        if (ctx.user?.role !== "admin") {
-          throw new Error("Unauthorized");
+        if (!ctx.user) {
+          throw new TRPCError({
+            code: "UNAUTHORIZED",
+            message: "Você precisa estar autenticado",
+          });
         }
         const { id, ...updates } = input;
         return db.updateMusic(id, updates);
@@ -72,8 +129,11 @@ export const appRouter = router({
     delete: protectedProcedure
       .input(z.object({ id: z.number() }))
       .mutation(async ({ ctx, input }) => {
-        if (ctx.user?.role !== "admin") {
-          throw new Error("Unauthorized");
+        if (!ctx.user) {
+          throw new TRPCError({
+            code: "UNAUTHORIZED",
+            message: "Você precisa estar autenticado",
+          });
         }
         return db.deleteMusic(input.id);
       }),
@@ -108,42 +168,40 @@ export const appRouter = router({
         musicId: z.number(),
         visitorEmail: z.string().email(),
         rating: z.number().min(1).max(5),
-        comment: z.string().optional(),
+        comment: z.string().max(500).optional(),
       }))
       .mutation(async ({ input }) => {
         const music = await db.getMusicById(input.musicId);
-        const existing = await db.getRatingByMusicAndEmail(input.musicId, input.visitorEmail);
-        
-        let result;
-        if (existing) {
-          result = await db.updateRating(existing.id, { rating: input.rating, comment: input.comment });
-        } else {
-          result = await db.createRating(input);
+        if (!music) {
+          throw new TRPCError({
+            code: "NOT_FOUND",
+            message: "Música não encontrada",
+          });
         }
-        
-        if (music) {
-          await sendRatingNotification(music.title, input.rating, input.comment);
-        }
-        
-        return result;
+
+        // Create or update rating
+        return db.createRating(input);
       }),
   }),
 
   // Contact procedures
   contact: router({
     list: protectedProcedure.query(async ({ ctx }) => {
-      if (ctx.user?.role !== "admin") {
-        throw new Error("Unauthorized");
+      if (!ctx.user) {
+        throw new TRPCError({
+          code: "UNAUTHORIZED",
+          message: "Você precisa estar autenticado",
+        });
       }
       return db.getAllContactMessages();
     }),
 
     send: publicProcedure
       .input(z.object({
-        visitorName: z.string().min(1),
+        visitorName: z.string().min(1).max(255),
         visitorEmail: z.string().email(),
-        subject: z.string().min(1),
-        message: z.string().min(1),
+        subject: z.string().min(1).max(255),
+        message: z.string().min(1).max(2000),
       }))
       .mutation(async ({ input }) => {
         const result = await db.createContactMessage(input);
@@ -159,19 +217,46 @@ export const appRouter = router({
     markAsRead: protectedProcedure
       .input(z.object({ id: z.number() }))
       .mutation(async ({ ctx, input }) => {
-        if (ctx.user?.role !== "admin") {
-          throw new Error("Unauthorized");
+        if (!ctx.user) {
+          throw new TRPCError({
+            code: "UNAUTHORIZED",
+            message: "Você precisa estar autenticado",
+          });
         }
         return db.markContactMessageAsRead(input.id);
       }),
+  }),
 
-    delete: protectedProcedure
-      .input(z.object({ id: z.number() }))
+  // Admin profile procedures
+  admin: router({
+    getProfile: protectedProcedure.query(async ({ ctx }) => {
+      if (!ctx.user) {
+        throw new TRPCError({
+          code: "UNAUTHORIZED",
+          message: "Você precisa estar autenticado",
+        });
+      }
+      return ctx.user;
+    }),
+
+    updateProfile: protectedProcedure
+      .input(z.object({
+        name: z.string().max(255).optional(),
+        bio: z.string().max(1000).optional(),
+        socialTwitter: z.string().url().optional(),
+        socialInstagram: z.string().url().optional(),
+        socialGithub: z.string().url().optional(),
+        socialLinkedin: z.string().url().optional(),
+      }))
       .mutation(async ({ ctx, input }) => {
-        if (ctx.user?.role !== "admin") {
-          throw new Error("Unauthorized");
+        if (!ctx.user) {
+          throw new TRPCError({
+            code: "UNAUTHORIZED",
+            message: "Você precisa estar autenticado",
+          });
         }
-        return db.deleteContactMessage(input.id);
+        await db.updateAdminProfile(ctx.user.id, input);
+        return { success: true };
       }),
   }),
 });

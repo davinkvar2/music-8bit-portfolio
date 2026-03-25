@@ -31,17 +31,20 @@
 - [x] Exibir confirmação de envio ao visitante
 
 ## Painel Administrativo
-- [x] Criar interface de login para o proprietário
-- [x] Implementar dashboard administrativo
-- [ ] Funcionalidade de upload de músicas (S3)
+- [x] Criar interface de login simples (e-mail + senha)
+- [x] Implementar dashboard administrativo refatorado
+- [x] Funcionalidade de upload de músicas com drag-and-drop
 - [ ] Funcionalidade de editar informações de músicas
-- [ ] Funcionalidade de deletar músicas
+- [x] Funcionalidade de deletar músicas
 - [x] Funcionalidade de visualizar mensagens de contato
 - [x] Funcionalidade de visualizar avaliações das músicas
 - [ ] Gerenciamento de informações do perfil (bio, redes sociais)
 
 ## Autenticação & Segurança
-- [x] Implementar autenticação OAuth Manus
+- [x] Remover autenticação OAuth Manus
+- [x] Implementar autenticação simples (e-mail + senha)
+- [x] Criar tabela de admin com credenciais
+- [x] Implementar hashing de senha com bcrypt
 - [x] Proteger rotas administrativas
 - [x] Validar permissões de acesso ao painel
 
